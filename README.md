@@ -8,7 +8,7 @@ Linux 上で実際に動いている Nix / Lix のビルドを、実行ホスト
 
 ```nix
 inputs.nix-exporter = {
-  url = "github:canta-9142/nix-exporter";
+  url = "github:canta-9142/nix-exporter/v0.1.0";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 ```
@@ -68,6 +68,33 @@ curl -fsS http://127.0.0.1:9110/api/v1/builds
 正常な観測は HTTP 200 と `status: "ok"` を返します。起動直後、収集に失敗した場合、スナップショットの有効期限が切れた場合は HTTP 503 になり、`status` はそれぞれ `starting`、`unavailable`、`stale` になります。部分失敗時は確認できた項目が `builds` に含まれる場合があります。失敗の詳細はサービスログで確認できます。
 
 `observed_at` は観測時刻、`last_success_at` は最後の正常観測です。各ビルドの `id` はホスト内での識別子、`source` は `cgroup` または `procfs`、`first_seen_at` は Exporter が継続して観測し始めた時刻です。builder を確認できた場合はプロセスの `elapsed_seconds` を返します。Lix の対応する cgroup 名からは `derivation_hash` を取得でき、`--nix` で指定したコマンドでローカル daemon が該当する derivation を解決できた場合は `name` も返します。
+
+## リモートビルドでの動作確認
+
+Exporter を導入したビルダーを、依頼元の [Nix のリモートビルダー設定](https://nix.dev/manual/nix/2.35/advanced-topics/distributed-builds.html)に登録します。検証時は対象ホストだけがビルド先に選ばれるようにし、ビルダーに空き枠を 2 つ確保します。
+
+ビルダー上で、ビルド実行前から以下の表示を開きます。待受先を変更した場合は URL を合わせます。
+
+```bash
+watch -n 1 'curl -fsS http://127.0.0.1:9110/metrics | grep -E "^nix_exporter_(active_builds|collection_success) "'
+```
+
+依頼元から、約 30 秒実行する検証用ビルドを 2 件送ります。ビルダーが aarch64 の場合は `NIX_EXPORTER_TEST_SYSTEM` を `aarch64-linux` に変更します。
+
+```bash
+NIX_EXPORTER_TEST_SYSTEM=x86_64-linux NIX_EXPORTER_TEST_RUN="$(date +%s)-$$" \
+  nix build --impure --no-link --max-jobs 0 --expr '
+    let
+      exporter = builtins.getFlake "github:canta-9142/nix-exporter/v0.1.0";
+      pkgs = exporter.inputs.nixpkgs.legacyPackages.${builtins.getEnv "NIX_EXPORTER_TEST_SYSTEM"};
+      run = builtins.getEnv "NIX_EXPORTER_TEST_RUN";
+    in
+      map (n: pkgs.runCommand "exporter-check-${run}-${toString n}" {}
+        "sleep 30; touch \"$out\"") [ 1 2 ]
+  '
+```
+
+他のビルドがなければ、実行先の `nix_exporter_active_builds` が `0 → 2 → 0` と変化し、`nix_exporter_collection_success` は `1` を維持します。実行中に同じホストの `/api/v1/builds` を取得し、異なる ID が 2 件あることを確認します。依頼元にも Exporter があれば、依頼元の稼働数がこの 2 件で増えないことを確認します。Grafana では実行先のインスタンスを選び、スクレイプ間隔が検証用ビルドの実行時間より短い状態で同じ推移を確認します。
 
 ## 検出方式と適用範囲
 
