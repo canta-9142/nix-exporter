@@ -1,0 +1,88 @@
+{
+  "uid": "nix-exporter",
+  "title": "Nix and Lix builds",
+  "tags": ["nix", "lix"],
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "prometheus",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1
+      },
+      {
+        "name": "instance",
+        "label": "Exporter",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+        "query": "label_values(nix_exporter_collection_success, instance)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active builds by host",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 12},
+      "fieldConfig": {"defaults": {"min": 0, "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nix_exporter_active_builds{instance=~\"${instance:regex}\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Collection status",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{"type": "value", "options": {"0": {"text": "Unavailable"}, "1": {"text": "Healthy"}}}]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nix_exporter_collection_success{instance=~\"${instance:regex}\"}",
+          "legendFormat": "{{instance}}",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Time since last successful collection",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 7},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - (nix_exporter_last_success_timestamp_seconds{instance=~\"${instance:regex}\"} > 0)",
+          "legendFormat": "{{instance}}",
+          "instant": true,
+          "range": false
+        }
+      ]
+    }
+  ]
+}
